@@ -354,4 +354,146 @@ describe('Chatbox.vue', () => {
 		expect(historyFetch).not.toHaveBeenCalled()
 	})
 
+	// New conversation functionality
+	
+	it('displays the New chat button', async () => {
+		const wrapper = await createWrapper()
+
+		const button = wrapper.find('.new-chat-button')
+
+		expect(button.exists()).toBe(true)
+		expect(button.text()).toBe('New chat')
+		expect(button.attributes('type')).toBe('button')
+	})
+
+	it('creates a new conversation through the API', async () => {
+		const wrapper = await createWrapper()
+		mockFetch.mockResolvedValueOnce(
+		jsonResponse({ conversationId: 'new-conversation' }, 201)
+		)
+
+		await wrapper.find('.new-chat-button').trigger('click')
+		await flushPromises()
+
+		expect(mockFetch).toHaveBeenCalledTimes(1)
+
+		const [url, options] = mockFetch.mock.calls[0]
+
+		expect(url).toBe('http://localhost:8000/conversations')
+		expect(options.method).toBe('POST')
+		expect(options.headers.Authorization).toBe('initial-token')
+		expect(JSON.parse(options.body)).toEqual({ project_id: 1 })
+		expect(wrapper.vm.conversationId).toBe('new-conversation')
+	})
+
+	it('resets messages, input and category after starting a new conversation', async () => {
+		historyFetch.mockResolvedValueOnce(jsonResponse({
+		conversationId: 'old-conversation',
+		messages: [
+			{ id: 'u1', role: 'user', content: 'Old question', rating: null },
+			{ id: 'm1', role: 'assistant', content: 'Old answer', rating: null },
+		],
+		}))
+
+		const wrapper = await createWrapper()
+
+		// Select a category and enter some text.
+		await wrapper.find('.category-chip').trigger('click')
+		await wrapper.find('input').setValue('New question')
+
+		expect(wrapper.find('.back-chip').exists()).toBe(true)
+		expect(wrapper.find('input').element.value).toBe('New question')
+
+		mockFetch.mockResolvedValueOnce(
+		jsonResponse({ conversationId: 'new-conversation' }, 201)
+		)
+
+		await wrapper.find('.new-chat-button').trigger('click')
+		await flushPromises()
+
+		// The old messages are replaced with the initial greeting.
+		expect(wrapper.findAll('.chatbox-message')).toHaveLength(1)
+		expect(wrapper.text()).toContain('Greetings. How may I be of assistance?')
+		expect(wrapper.text()).not.toContain('Old question')
+		expect(wrapper.text()).not.toContain('Old answer')
+
+		// Category selection and input are reset.
+		expect(wrapper.find('.category-chip').exists()).toBe(true)
+		expect(wrapper.find('.back-chip').exists()).toBe(false)
+		expect(wrapper.find('input').element.value).toBe('')
+
+		expect(wrapper.vm.conversationId).toBe('new-conversation')
+	})
+
+	it('disables the New chat button while the request is loading', async () => {
+		const wrapper = await createWrapper()
+
+		let resolveFetch
+		mockFetch.mockReturnValueOnce(
+		new Promise((resolve) => {
+			resolveFetch = resolve
+		})
+		)
+
+		const button = wrapper.find('.new-chat-button')
+
+		await button.trigger('click')
+
+		expect(button.attributes()).toHaveProperty('disabled')
+		expect(wrapper.vm.loading).toBe(true)
+
+		resolveFetch(jsonResponse({ conversationId: 'new-conversation' }, 201))
+		await flushPromises()
+
+		expect(button.attributes()).not.toHaveProperty('disabled')
+		expect(wrapper.vm.loading).toBe(false)
+	})
+
+	it('does not create a new conversation without a token', async () => {
+		const wrapper = await createWrapper({
+		token: '',
+		refreshUrl: '/chatbot/refresh-token',
+		})
+
+		await wrapper.find('.new-chat-button').trigger('click')
+		await flushPromises()
+
+		expect(mockFetch).not.toHaveBeenCalled()
+		expect(wrapper.text()).toContain('Greetings. How may I be of assistance?')
+	})
+
+	it('preserves the current conversation when creating a new one fails', async () => {
+		historyFetch.mockResolvedValueOnce(jsonResponse({
+		conversationId: 'old-conversation',
+		messages: [
+			{ id: 'u1', role: 'user', content: 'Old question', rating: null },
+			{ id: 'm1', role: 'assistant', content: 'Old answer', rating: null },
+		],
+		}))
+
+		const wrapper = await createWrapper()
+
+		await wrapper.find('.category-chip').trigger('click')
+		await wrapper.find('input').setValue('My unfinished question')
+
+		mockFetch.mockResolvedValueOnce(
+		jsonResponse({ detail: 'Internal server error' }, 500)
+		)
+
+		await wrapper.find('.new-chat-button').trigger('click')
+		await flushPromises()
+
+		// The previous conversation remains unchanged.
+		expect(wrapper.vm.conversationId).toBe('old-conversation')
+		expect(wrapper.text()).toContain('Old question')
+		expect(wrapper.text()).toContain('Old answer')
+
+		// User input and category selection are preserved.
+		expect(wrapper.find('input').element.value).toBe('My unfinished question')
+		expect(wrapper.find('.back-chip').exists()).toBe(true)
+
+		// Loading is released even after a failed request.
+		expect(wrapper.vm.loading).toBe(false)
+		expect(wrapper.find('.new-chat-button').attributes()).not.toHaveProperty('disabled')
+	})
 })
