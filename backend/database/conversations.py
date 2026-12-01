@@ -32,7 +32,9 @@ class ConversationStore:
 
     def get_or_create_conversation(self, conversation_id: str | None, user_id: str, project_id: int) -> str:
         """Returns the conversation ID to use.
-        An existing conversation is only reused if it belongs to the same user and project, otherwise a new one is created.
+        An existing conversation is only reused if it belongs to the same user and project.
+        Otherwise the user's latest conversation is reused if it is still empty (e.g. made by "New chat"
+        before a page reload), and a new one is created if it is not.
         """
         if conversation_id:
             rows = db.fetch_all(
@@ -41,12 +43,7 @@ class ConversationStore:
             )
             if rows:
                 return conversation_id
-        new_id = str(uuid.uuid4())
-        db.execute(
-            "INSERT INTO chatbot_conversations (id, user_id, project_id) VALUES (%s, %s, %s)",
-            (new_id, user_id, project_id),
-        )
-        return new_id
+        return self.create_conversation(user_id, project_id)
 
     def get_history(self, conversation_id: str, max_messages: int) -> list[dict[str, str]]:
         """Returns the latest messages of a conversation, oldest first, as {"role", "content"} dictionaries.
@@ -93,10 +90,24 @@ class ConversationStore:
         """Returns the latest conversation ID for a user and project, or None if there is none."""
         rows = db.fetch_all(
             "SELECT id FROM chatbot_conversations WHERE user_id = %s AND project_id = %s "
-            "ORDER BY created_at DESC LIMIT 1",
+            "ORDER BY seq DESC LIMIT 1",
             (user_id, project_id),
         )
         return rows[0]["id"] if rows else None
+
+    def create_conversation(self, user_id: str, project_id: int) -> str:
+        """Creates a new empty conversation. If the latest one has no messages yet, it is reused."""
+        latest = self.get_latest_conversation_id(user_id, project_id)
+        if latest and not db.fetch_all(
+            "SELECT 1 FROM chatbot_messages WHERE conversation_id = %s LIMIT 1", (latest,)
+        ):
+            return latest
+        new_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO chatbot_conversations (id, user_id, project_id) VALUES (%s, %s, %s)",
+            (new_id, user_id, project_id),
+        )
+        return new_id
 
     def get_message_for_display(self, conversation_id: str, user_id: str, project_id: int, limit: int = 100) -> list[dict]:
         """Messages for the widget, oldest first. Ownership is verified in the query."""
