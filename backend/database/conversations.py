@@ -16,6 +16,24 @@ def apply_migrations() -> None:
         db.run_script(sql)
 
 
+def answered_only(rows: list[dict]) -> list[dict]:
+    """Keeps the questions that were answered and their answers. Rows are oldest first, with "role" and "error".
+
+    A question is dropped when the next message is not a successful answer: the answer failed, the user reloaded
+    the page before it finished (stored as an error), or it is still being generated. Failed answers are dropped too.
+    """
+    kept = []
+    for i, row in enumerate(rows):
+        if row["error"] is not None:
+            continue
+        if row["role"] == "user":
+            following = rows[i + 1] if i + 1 < len(rows) else None
+            if following is None or following["role"] != "assistant" or following["error"] is not None:
+                continue
+        kept.append(row)
+    return kept
+
+
 @dataclass
 class AnswerStats:
     model: str | None = None
@@ -47,15 +65,15 @@ class ConversationStore:
 
     def get_history(self, conversation_id: str, max_messages: int) -> list[dict[str, str]]:
         """Returns the latest messages of a conversation, oldest first, as {"role", "content"} dictionaries.
-        Failed answers are left out.
+        Failed answers and unanswered questions are left out (see answered_only).
         """
         rows = db.fetch_all(
-            "SELECT role, content FROM chatbot_messages "
-            "WHERE conversation_id = %s AND error IS NULL "
+            "SELECT role, content, error FROM chatbot_messages "
+            "WHERE conversation_id = %s "
             "ORDER BY seq DESC LIMIT %s",
             (conversation_id, max_messages),
         )
-        return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
+        return [{"role": row["role"], "content": row["content"]} for row in answered_only(rows[::-1])]
 
     def add_message(self, conversation_id: str, role: str, content: str, stats: AnswerStats | None = None) -> str:
         stats = stats or AnswerStats()
@@ -110,20 +128,21 @@ class ConversationStore:
         return new_id
 
     def get_message_for_display(self, conversation_id: str, user_id: str, project_id: int, limit: int = 100) -> list[dict]:
-        """Messages for the widget, oldest first. Ownership is verified in the query."""
+        """Messages for the widget, oldest first. Ownership is verified in the query.
+        Failed answers and unanswered questions are left out (see answered_only).
+        """
         rows = db.fetch_all(
-            "SELECT m.id, m.role, m.content, m.created_at, f.rating "
+            "SELECT m.id, m.role, m.content, m.created_at, m.error, f.rating "
             "FROM chatbot_messages m "
             "INNER JOIN chatbot_conversations c ON c.id = m.conversation_id "
             "LEFT JOIN chatbot_feedback f ON f.message_id = m.id AND f.user_id = c.user_id "
             "WHERE m.conversation_id = %s AND c.user_id = %s AND c.project_id = %s "
-            "AND m.error IS NULL "
             "ORDER BY m.seq DESC LIMIT %s",
             (conversation_id, user_id, project_id, limit),
         )
         return [
             {"id": r["id"], "role": r["role"], "content": r["content"],
             "createdAt": r["created_at"].isoformat(), "rating": r["rating"]}
-            for r in reversed(rows)
+            for r in answered_only(rows[::-1])
         ]
 
