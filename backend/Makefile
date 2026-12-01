@@ -32,7 +32,7 @@ network:
 
 run: network
 	@if [ ! -f "$(ENV_FILE)" ]; then \
-		echo "Missing $(ENV_FILE). Copy env.example to $(ENV_FILE) and fill in the required values."; \
+		echo "Missing $(ENV_FILE). Copy dotenv (in the repository root) to $(ENV_FILE) and fill in the required values."; \
 		exit 1; \
 	fi
 	@docker rm -f $(CONTAINER_NAME) >/dev/null 2>&1 || true

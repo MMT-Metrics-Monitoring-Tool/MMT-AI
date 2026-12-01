@@ -1,4 +1,8 @@
-# How it works
+# Backend
+
+Python (FastAPI) service that answers the chat widget's questions.
+
+## How it works
 
 Each question is answered with a single LLM call. Everything the model needs is assembled in code first (`chatbot/context.py`):
 
@@ -17,6 +21,8 @@ The LLM is accessed through any OpenAI-compatible API (`chatbot/llm.py`), so cha
 
 - `POST /chat` with `{"prompt", "project_id", "conversation_id"?}` streams server-sent events: `start` (`conversation_id`), `status` (progress text), `token` (answer text, repeated), then `done` (`message_id`) or `error`.
 - `POST /feedback` with `{"message_id", "rating": 1 | -1, "comment"?}`.
+- `GET /history?project_id=…&conversation_id=…` returns the messages of a conversation, oldest first, so the widget can restore the chat after a page refresh. Without `conversation_id` it uses the user's latest conversation in the project.
+- `POST /conversations` with `{"project_id"}` starts a new empty conversation (the widget's "New chat" button) and returns its `conversationId`.
 - `GET /health` checks the database and the LLM API.
 - `GET /start_session` issues a development token. Only available when `AUTH_DEV_MODE=true`.
 
@@ -50,6 +56,8 @@ For local development without MMT, set `AUTH_DEV_MODE=true`. `/start_session` th
 In MMT the secret is `AiChat.jwtSecret` (`AI_CHAT_JWT_SECRET`) and the token lifetime `AiChat.tokenTtl` (`AI_CHAT_TOKEN_TTL`, seconds). To test token renewal locally, set the lifetime to e.g. 10 seconds.
 
 # Installation
+
+Autumn 2026 development was done with the Docker setup (`make run`, `make test`, `make eval`; see [Docker](#docker)), together with MMT running in Docker. Running locally with Python (below) has not been tested since.
 
 ## Dependencies
 
@@ -117,12 +125,10 @@ installing `requirements.txt`.
 The backend Docker setup assumes the database is reachable from the backend
 container over the shared Docker network `mmt-shared`. 
 
-Run the backend BEFORE running MMT to make sure the network is created. 
-
-If the network is not created by backend create it: 
-```sh
-docker network create mmt-shared
-```
+Both MMT's `make run` and the backend's `make run` create the network if it
+does not exist yet, so either can start first. Start MMT first anyway: the
+backend creates its `chatbot_` tables only at startup, so if MMT's database
+was not up yet, restart the backend afterwards (`docker restart mmt-backend`).
 
 Other containers on `mmt-shared` can reach the backend at
 `http://mmt-backend:8000`. MMT uses this address for its health check. Browsers
