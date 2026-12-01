@@ -93,7 +93,7 @@ class ConversationStore:
         """Returns the latest conversation ID for a user and project, or None if there is none."""
         rows = db.fetch_all(
             "SELECT id FROM chatbot_conversations WHERE user_id = %s AND project_id = %s "
-            "ORDER BY created_at DESC LIMIT 1",
+            "ORDER BY seq DESC LIMIT 1",
             (user_id, project_id),
         )
         return rows[0]["id"] if rows else None
