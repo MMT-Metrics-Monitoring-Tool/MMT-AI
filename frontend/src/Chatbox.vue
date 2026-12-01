@@ -123,6 +123,19 @@ const messagesContainer = useTemplateRef('messagesContainer');
 // True when the widget runs on its own and the backend refused /start_session because AUTH_DEV_MODE is off.
 const devModeOff = ref(false);
 const DEV_MODE_OFF_TEXT = "The chatbot is running without MMT, but the backend's AUTH_DEV_MODE is off, so it can't give out a token. Set AUTH_DEV_MODE=true in the backend's .env and restart it.";
+// Messages for failed backend requests, by HTTP status.
+const ERROR_TEXTS = {
+  401: "Your session has ended. Please reload the page.",
+  403: "You don't have access to the chatbot for this project.",
+  413: "Your message is too long. Please shorten it and try again.",
+  429: "You've asked a lot of questions in a short time. Please wait a minute and try again.",
+};
+
+// Shows a failed request as an error message in the chat. Without a status (no response at all) the fallback text is used.
+const showError = (fallback, status = null) => {
+  const text = status === 401 && devModeOff.value ? DEV_MODE_OFF_TEXT : ERROR_TEXTS[status] ?? fallback;
+  messages.value.push({ text, rawText: text, type: "bot", error: true });
+}
 
 // Inside MMT the token comes from MMT. When the widget runs on its own, it gets one from the backend's dev endpoint.
 const startSession = async () => {
@@ -208,13 +221,19 @@ const loadHistory = async () => {
   }
 }
 
+const NEW_CHAT_ERROR_TEXT = "Error: Could not start a new chat. Please try again.";
+
 // Starts a fresh conversation. The old one remains in the database but is no longer shown.
+// If it fails, the current conversation stays and an error message is added to it.
 const startNewChat = async () => {
   if (loading.value || !token.value) return;
   loading.value = true;
   try {
     const res = await authorizedFetch("/conversations", { project_id: projectId });
-    if (!res.ok) return;
+    if (!res.ok) {
+      showError(NEW_CHAT_ERROR_TEXT, res.status);
+      return;
+    }
     const data = await res.json();
     conversationId.value = data.conversationId;
     messages.value = [greeting()];
@@ -222,6 +241,7 @@ const startNewChat = async () => {
     input.value = "";
   } catch (error) {
     console.error("Error starting a new chat: ", error);
+    showError(NEW_CHAT_ERROR_TEXT);
   } finally {
     loading.value = false;
   }
@@ -246,16 +266,7 @@ const sendMessage = async (questionText = null) => {
     const res = await authorizedFetch("/chat", { prompt: textToSend, project_id: projectId, conversation_id: conversationId.value });
 
     if (res.ok === false) {
-      const errorTexts = {
-        401: "Your session has ended. Please reload the page.",
-        403: "You don't have access to the chatbot for this project.",
-        413: "Your message is too long. Please shorten it and try again.",
-        429: "You've asked a lot of questions in a short time. Please wait a minute and try again.",
-      };
-      const text = res.status === 401 && devModeOff.value
-        ? DEV_MODE_OFF_TEXT
-        : errorTexts[res.status] ?? "Error: Could not connect to the LLM.";
-      messages.value.push({ text, rawText: text, type: "bot", error: true });
+      showError("Error: Could not connect to the LLM.", res.status);
       return;
     }
 

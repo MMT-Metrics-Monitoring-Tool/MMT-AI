@@ -496,4 +496,39 @@ describe('Chatbox.vue', () => {
 		expect(wrapper.vm.loading).toBe(false)
 		expect(wrapper.find('.new-chat-button').attributes()).not.toHaveProperty('disabled')
 	})
+
+	it('tells the user when starting a new chat fails', async () => {
+		const wrapper = await createWrapper()
+		mockFetch.mockResolvedValueOnce(jsonResponse({ detail: 'Internal server error' }, 500))
+
+		await wrapper.find('.new-chat-button').trigger('click')
+		await flushPromises()
+
+		const bot = wrapper.findAll('.chatbox-message.bot').at(-1)
+		expect(bot.classes()).toContain('error')
+		expect(bot.text()).toContain('Could not start a new chat')
+	})
+
+	it('explains a 403 when starting a new chat', async () => {
+		const wrapper = await createWrapper()
+		mockFetch.mockResolvedValueOnce(jsonResponse({ detail: 'No access to this project' }, 403))
+
+		await wrapper.find('.new-chat-button').trigger('click')
+		await flushPromises()
+
+		expect(wrapper.findAll('.chatbox-message.bot').at(-1).text())
+			.toContain("You don't have access to the chatbot for this project.")
+	})
+
+	it('tells the user when the new chat request cannot reach the backend', async () => {
+		const wrapper = await createWrapper()
+		mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+		await wrapper.find('.new-chat-button').trigger('click')
+		await flushPromises()
+
+		const bot = wrapper.findAll('.chatbox-message.bot').at(-1)
+		expect(bot.classes()).toContain('error')
+		expect(bot.text()).toContain('Could not start a new chat')
+	})
 })
