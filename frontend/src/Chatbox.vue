@@ -108,8 +108,8 @@ const selectedCategory = ref("");
  * @property {Number} rating (bot only) feedback given by the user: 1, -1 or 0 for none.
  * @property {Boolean} error (bot only) true if the answer failed.
  */
-const greeting = () => ({ text: "Greetings. How may I be of assistance?", rawText: "", type: "bot" });
-const messages = ref([greeting()]); // TODO get initial message from LL
+const greeting = () => ({ text: "Greetings. How may I be of assistance?", rawText: "", type: "bot" }); // TODO get initial message from LLM.
+const messages = ref([greeting()]);
 const token = ref(inject("token"));
 const input = ref("");
 const loading = ref(false);
