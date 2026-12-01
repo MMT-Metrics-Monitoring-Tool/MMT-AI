@@ -50,8 +50,10 @@ class MemoryStore:
         return new_id
 
     def get_history(self, conversation_id, max_messages):
-        rows = [m for m in self.messages if m["conversation_id"] == conversation_id and not m["stats"].error]
-        return [{"role": m["role"], "content": m["content"]} for m in rows][-max_messages:]
+        from database.conversations import answered_only
+        rows = [{"role": m["role"], "content": m["content"], "error": m["stats"].error}
+                for m in self.messages if m["conversation_id"] == conversation_id][-max_messages:]
+        return [{"role": m["role"], "content": m["content"]} for m in answered_only(rows)]
 
     def add_message(self, conversation_id, role, content, stats=None):
         from database.conversations import AnswerStats
@@ -140,6 +142,38 @@ def test_llm_failure_sends_error_event_and_is_logged(setup):
     events = parse_events(client.post("/chat", json={"prompt": "Hi", "project_id": 1}, headers={"Authorization": token()}).text)
     assert events[-1][0] == "error"
     assert "RuntimeError: model down" in store.messages[-1]["stats"].error
+
+
+def test_failed_question_is_not_sent_on_follow_up(setup):
+    client, app, llm, _ = setup
+    headers = {"Authorization": token()}
+    app.state.chat_service.llm.error = RuntimeError("model down")
+    first = parse_events(client.post("/chat", json={"prompt": "Unanswered", "project_id": 1}, headers=headers).text)
+    app.state.chat_service.llm.error = None
+    client.post("/chat", json={"prompt": "Second question", "project_id": 1,
+                               "conversation_id": first[0][1]["conversation_id"]}, headers=headers)
+    assert [m["content"] for m in llm.calls[1][1:]] == ["Second question"]
+
+
+def test_reload_during_answer_stores_it_as_failed_and_drops_the_question(setup):
+    # A page reload closes the event stream. The partial answer is stored as failed,
+    # so the question is left out of the next question's history.
+    _, app, _, store = setup
+    service = app.state.chat_service
+    principal = app.state.authenticator.verify(token())
+    events = service.answer(principal, 1, "Interrupted", None)
+    conversation_id = next(events)[1]["conversation_id"]
+    next(events)  # status
+    next(events)  # first token
+    events.close()
+    assert store.messages[-1]["role"] == "assistant"
+    assert store.messages[-1]["stats"].error == "Client disconnected"
+    assert store.get_history(conversation_id, 10) == []
+
+
+def test_history_requires_valid_token(setup):
+    client, *_ = setup
+    assert client.get("/history", params={"project_id": 1}).status_code == 401
 
 
 def test_project_access_is_enforced(setup):
