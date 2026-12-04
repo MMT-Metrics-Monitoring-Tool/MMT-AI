@@ -23,7 +23,7 @@ These steps assume MMT is already running locally with `make run` on its branch 
 
 1. **Connect to the TUNI VPN** (EduVPN, "Tampere Universities"). The default LLM API, Aviary, is only reachable through it.
 
-2. **Get an Aviary API key.** The backend needs it to call the LLM; it goes into `API_KEY` in step 3. See the [wiki](TODO-wiki-link) for more info.
+2. **Get an Aviary API key.** The backend needs it to call the LLM; it goes into `API_KEY` in step 3. See the [wiki](https://gitlab.tuni.fi/cs/mmt/metrics-monitoring-tool/-/wikis/Reference/MMT-AI#aviary-api-key) for more info.
 
 3. **Create `.env`** in this repository's root:
    ```sh
